@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.env.*.local
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+prisma/dev.db*
+*.db
+.DS_Store
