@@ -1,74 +1,50 @@
-import { Router } from 'express';
+import { Router, Request, Response } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth, requireAdmin } from '../middleware/auth.js';
-import { productSchema } from '../validation/schemas.js';
+import { categorySchema } from '../validation/schemas.js';
 
 const router = Router();
 
-// GET /products
-router.get('/', async (req, res) => {
-  const { q, categoryId } = req.query as { q?: string; categoryId?: string };
-  const products = await prisma.product.findMany({
-    where: {
-      AND: [
-        q ? { OR: [{ title: { contains: q, mode: 'insensitive' } }, { slug: { contains: q, mode: 'insensitive' } }] } : {},
-        categoryId ? { categoryId } : {}
-      ]
-    },
-    include: { images: true, category: true },
-    orderBy: { createdAt: 'desc' }
+// GET /categories
+router.get('/', async (req: Request, res: Response) => {
+  const { q } = req.query as { q?: string };
+  const categories = await prisma.category.findMany({
+    where: q
+      ? {
+          OR: [
+            { name: { contains: q, mode: 'insensitive' } },
+            { slug: { contains: q, mode: 'insensitive' } },
+          ],
+        }
+      : {},
+    orderBy: { createdAt: 'desc' },
   });
-  res.json(products);
+  res.json(categories);
 });
 
-// GET /products/:slug
-router.get('/:slug', async (req, res) => {
-  const p = await prisma.product.findUnique({
+// GET /categories/:slug
+router.get('/:slug', async (req: Request, res: Response) => {
+  const cat = await prisma.category.findUnique({
     where: { slug: req.params.slug },
-    include: { images: true, category: true }
   });
-  if (!p) return res.status(404).json({ message: 'Not found' });
-  res.json(p);
+  if (!cat) return res.status(404).json({ message: 'Not found' });
+  res.json(cat);
 });
 
-// POST /products  (ADMIN)
-router.post('/', requireAuth, requireAdmin, async (req, res) => {
-  const parsed = productSchema.safeParse(req.body);
+// POST /categories (ADMIN)
+router.post('/', requireAuth, requireAdmin, async (req: Request, res: Response) => {
+  const parsed = categorySchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json(parsed.error);
 
-  const { images = [], ...data } = parsed.data;
-
-  const created = await prisma.product.create({
-    data: {
-      ...data,
-      images: { create: images }
-    },
-    include: { images: true, category: true }
-  });
-  res.status(201).json(created);
-});
-
-// PUT /products/:id  (ADMIN)
-router.put('/:id', requireAuth, requireAdmin, async (req, res) => {
-  const { images, ...rest } = req.body;
   try {
-    const updated = await prisma.product.update({
-      where: { id: req.params.id },
-      data: rest
+    const created = await prisma.category.create({
+      data: { name: parsed.data.name, slug: parsed.data.slug },
     });
-    res.json(updated);
-  } catch {
-    res.status(404).json({ message: 'Not found' });
-  }
-});
-
-// DELETE /products/:id  (ADMIN)
-router.delete('/:id', requireAuth, requireAdmin, async (req, res) => {
-  try {
-    await prisma.product.delete({ where: { id: req.params.id } });
-    res.status(204).send();
-  } catch {
-    res.status(404).json({ message: 'Not found' });
+    return res.status(201).json(created);
+  } catch (e: any) {
+    if (e?.code === 'P2002') return res.status(409).json({ message: 'Duplicate slug' });
+    console.error('Create category error:', e);
+    return res.status(500).json({ message: 'Internal error' });
   }
 });
 
